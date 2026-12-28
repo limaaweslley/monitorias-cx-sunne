@@ -28,3 +28,6 @@ use the editor.
   own key and store it in Secrets.
 - **Secrets.** Lovable manages them. Do not put secret values in the repo.
 <!-- LOVABLE:END -->
+
+## Frontend demo architecture
+- Monitoring demo data, role filtering and metrics live in `src/lib/monitoria.ts`; browser persistence is isolated in `src/lib/demo-session.ts`, keeping role rules testable and a future Cloud migration behind one module.

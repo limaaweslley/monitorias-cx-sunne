@@ -1,23 +1,36 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, useNavigate } from "@tanstack/react-router";
 
-// The home route ships no og:image, so serve-time hosting can inject the
-// project's social preview (explicit og:image or latest screenshot).
+import { AccessScreen } from "@/components/access-screen";
+import { saveDemoSession } from "@/lib/demo-session";
+import type { DemoSession } from "@/lib/monitoria";
+
 export const Route = createFileRoute("/")({
+  head: () => ({
+    meta: [
+      { title: "Sunne | Acesso à Monitoria de Qualidade" },
+      {
+        name: "description",
+        content: "Acesse a visão de monitoria de qualidade da Sunne para atendentes, supervisores e administradores.",
+      },
+      { property: "og:title", content: "Sunne | Acesso à Monitoria de Qualidade" },
+      {
+        property: "og:description",
+        content: "Resultados de qualidade em visões feitas para cada perfil da operação Sunne.",
+      },
+      { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary_large_image" },
+    ],
+  }),
   component: Index,
 });
 
-// IMPORTANT: Replace this placeholder. See ./README.md for routing conventions.
 function Index() {
-  return (
-    <div
-      className="flex min-h-screen items-center justify-center"
-      style={{ backgroundColor: "#fcfbf8" }}
-    >
-      <img
-        data-lovable-blank-page-placeholder="REMOVE_THIS"
-        src="https://cdn.gpteng.co/blank-app-v1.svg"
-        alt="Your app will live here!"
-      />
-    </div>
-  );
+  const navigate = useNavigate();
+
+  function handleEnter(session: DemoSession) {
+    saveDemoSession(session);
+    void navigate({ to: "/painel" });
+  }
+
+  return <AccessScreen onEnter={handleEnter} />;
 }
