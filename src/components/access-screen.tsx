@@ -4,6 +4,8 @@ import {
   BarChart3,
   Check,
   Eye,
+  LockKeyhole,
+  Mail,
   ShieldCheck,
   Sparkles,
   UserRound,
@@ -61,6 +63,7 @@ type AccessScreenProps = {
 export function AccessScreen({ onEnter }: AccessScreenProps) {
   const [role, setRole] = useState<Role>("atendente");
   const [attendantId, setAttendantId] = useState<string>(ATTENDANTS[0]!.id);
+  const [authNotice, setAuthNotice] = useState(false);
 
   useEffect(() => {
     const saved = loadDemoSession();
@@ -70,6 +73,11 @@ export function AccessScreen({ onEnter }: AccessScreenProps) {
   }, []);
 
   const selectedRole = ROLE_OPTIONS.find((option) => option.id === role) ?? ROLE_OPTIONS[0]!;
+
+  function handleAuthSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setAuthNotice(true);
+  }
 
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -135,16 +143,64 @@ export function AccessScreen({ onEnter }: AccessScreenProps) {
               Ambiente de demonstração
             </div>
             <h2 className="font-display text-3xl font-extrabold tracking-[-0.035em] text-foreground sm:text-4xl">
-              Acesse sua visão
+              Acesse sua conta
             </h2>
             <p className="mt-3 leading-7 text-muted-foreground">
-              Escolha seu perfil para explorar o painel com dados fictícios.
+              Use seu e-mail e senha ou explore o painel em modo de demonstração.
             </p>
+          </div>
+
+          <form onSubmit={handleAuthSubmit} className="rounded-2xl border bg-card p-5 shadow-xs">
+            <div className="mb-4 flex items-center gap-2">
+              <Mail className="size-4 text-primary" />
+              <h3 className="font-display text-base font-extrabold">Acesso por e-mail</h3>
+            </div>
+            <div className="grid gap-4 sm:grid-cols-2">
+              <div>
+                <label htmlFor="email" className="mb-1.5 block text-xs font-bold text-foreground">E-mail</label>
+                <input
+                  id="email"
+                  name="email"
+                  type="email"
+                  autoComplete="email"
+                  required
+                  placeholder="voce@sunne.com.br"
+                  className="h-11 w-full rounded-xl border border-input bg-background px-3 text-sm outline-hidden focus:ring-2 focus:ring-ring"
+                />
+              </div>
+              <div>
+                <label htmlFor="password" className="mb-1.5 block text-xs font-bold text-foreground">Senha</label>
+                <input
+                  id="password"
+                  name="password"
+                  type="password"
+                  autoComplete="current-password"
+                  required
+                  placeholder="Sua senha"
+                  className="h-11 w-full rounded-xl border border-input bg-background px-3 text-sm outline-hidden focus:ring-2 focus:ring-ring"
+                />
+              </div>
+            </div>
+            <Button type="submit" className="mt-4 h-11 w-full rounded-xl font-display font-bold">
+              <LockKeyhole className="size-4" />
+              Entrar com e-mail
+            </Button>
+            <p className="mt-3 text-center text-xs leading-5 text-muted-foreground" aria-live="polite">
+              {authNotice
+                ? "O acesso real ainda não está conectado. Use a demonstração abaixo para entrar."
+                : "Acesso real em configuração: este formulário ainda não autentica."}
+            </p>
+          </form>
+
+          <div className="my-6 flex items-center gap-3 text-xs font-bold uppercase tracking-wider text-muted-foreground">
+            <span className="h-px flex-1 bg-border" />
+            ou explore sem senha
+            <span className="h-px flex-1 bg-border" />
           </div>
 
           <form onSubmit={handleSubmit}>
             <fieldset>
-              <legend className="mb-3 text-sm font-bold text-foreground">Como você quer acessar?</legend>
+              <legend className="mb-3 text-sm font-bold text-foreground">Escolha um perfil para demonstração</legend>
               <div className="space-y-3">
                 {ROLE_OPTIONS.map((option) => {
                   const Icon = option.icon;
@@ -222,13 +278,13 @@ export function AccessScreen({ onEnter }: AccessScreenProps) {
               size="lg"
               className="mt-6 h-12 w-full rounded-xl bg-accent font-display text-base font-extrabold text-primary shadow-md hover:bg-accent/90"
             >
-              Entrar no painel
+              Entrar na demonstração
               <ArrowRight className="size-5" />
             </Button>
           </form>
 
           <p className="mt-5 text-center text-xs leading-5 text-muted-foreground">
-            Demonstração sem senha e sem autenticação real. Nenhum dado pessoal é utilizado.
+            A demonstração não autentica o e-mail informado. Nenhum dado pessoal é utilizado.
           </p>
         </div>
       </section>

@@ -40,6 +40,7 @@ export const CRITERIA = [
 
 export type CriterionId = (typeof CRITERIA)[number]["id"];
 export type Role = "atendente" | "supervisor" | "administrador";
+export type Attendant = { id: string; name: string; initials: string };
 export type DemoSession =
   | { role: "atendente"; attendantId: string }
   | { role: "supervisor" | "administrador" };
@@ -68,9 +69,10 @@ export const THEMES = [
 export type MonitoringRecord = {
   id: string;
   attendantId: string;
+  attendantName: string;
   date: string;
   month: string;
-  scores: Record<CriterionId, boolean>;
+  scores: Record<CriterionId, boolean | null>;
   observation: string;
   theme: string;
 };
@@ -147,6 +149,7 @@ function generateMonitoringRecords(): MonitoringRecord[] {
         records.push({
           id: `MON-${92000 + attendantIndex * 1000 + monthIndex * 100 + recordIndex}`,
           attendantId: attendant.id,
+          attendantName: attendant.name,
           date: `${month.key}-${String(2 + recordIndex * 2).padStart(2, "0")}`,
           month: month.key,
           scores,
@@ -181,13 +184,14 @@ export type CriterionSummary = {
 
 export function calculateCriteria(records: MonitoringRecord[]): CriterionSummary[] {
   return CRITERIA.map((criterion) => {
-    const hits = records.filter((record) => record.scores[criterion.id]).length;
+    const evaluated = records.filter((record) => record.scores[criterion.id] !== null);
+    const hits = evaluated.filter((record) => record.scores[criterion.id] === true).length;
     return {
       id: criterion.id,
       label: criterion.label,
-      pct: records.length > 0 ? (hits / records.length) * 100 : 0,
+      pct: evaluated.length > 0 ? (hits / evaluated.length) * 100 : 0,
       hits,
-      total: records.length,
+      total: evaluated.length,
     };
   });
 }
@@ -218,17 +222,60 @@ export function filterRecordsForSession(
   return records;
 }
 
-export function getAttendantById(id: string) {
+export function getAttendantsFromRecords(records: MonitoringRecord[]): Attendant[] {
+  const names = new Map<string, string>();
+  records.forEach((record) => {
+    if (!names.has(record.attendantId)) names.set(record.attendantId, record.attendantName);
+  });
+
+  return [...names.entries()].map(([id, name]) => {
+    const demo = ATTENDANTS.find((attendant) => attendant.id === id);
+    if (demo) return { id: demo.id, name: demo.name, initials: demo.initials };
+    const initials = name
+      .split(" ")
+      .map((part) => part[0] ?? "")
+      .join("")
+      .slice(0, 2)
+      .toUpperCase();
+    return { id, name, initials };
+  });
+}
+
+export function getAttendantById(id: string, records?: MonitoringRecord[]) {
+  if (records) return getAttendantsFromRecords(records).find((attendant) => attendant.id === id);
   return ATTENDANTS.find((attendant) => attendant.id === id);
 }
 
 export function getMonthLabel(monthKey: string) {
   if (monthKey === "todos") return "Todos os meses";
-  return MONTHS.find((month) => month.key === monthKey)?.label ?? monthKey;
+  if (monthKey === "sem-data") return "Sem data";
+  const known = MONTHS.find((month) => month.key === monthKey);
+  if (known) return known.label;
+  const [year, month] = monthKey.split("-");
+  const monthNumber = Number(month);
+  const monthNames = [
+    "Janeiro", "Fevereiro", "Março", "Abril", "Maio", "Junho",
+    "Julho", "Agosto", "Setembro", "Outubro", "Novembro", "Dezembro",
+  ];
+  if (year && monthNumber >= 1 && monthNumber <= 12) {
+    return `${monthNames[monthNumber - 1]} ${year}`;
+  }
+  return monthKey;
+}
+
+export function getMonthOptions(records: MonitoringRecord[]) {
+  return [...new Set(records.map((record) => record.month))]
+    .filter(Boolean)
+    .sort()
+    .map((key) => ({
+      key,
+      label: getMonthLabel(key),
+      shortLabel: getMonthLabel(key).split(" ")[0]?.slice(0, 3) ?? key,
+    }));
 }
 
 export function getMonthlyTrend(records: MonitoringRecord[]) {
-  return MONTHS.map((month) => ({
+  return getMonthOptions(records).map((month) => ({
     month: month.key,
     label: month.shortLabel,
     average: calculateSummary(records.filter((record) => record.month === month.key)).average,
@@ -236,7 +283,7 @@ export function getMonthlyTrend(records: MonitoringRecord[]) {
 }
 
 export function getAttendantSummaries(records: MonitoringRecord[]) {
-  return ATTENDANTS.map((attendant) => {
+  return getAttendantsFromRecords(records).map((attendant) => {
     const attendantRecords = records.filter((record) => record.attendantId === attendant.id);
     return { attendant, ...calculateSummary(attendantRecords) };
   }).sort((a, b) => b.average - a.average);
@@ -267,5 +314,5 @@ export function getAiScore(monthKey: string) {
 
 export function formatDate(date: string) {
   const [year, month, day] = date.split("-");
-  return year && month && day ? `${day}/${month}/${year}` : date;
+  return year && month && day ? `${day}/${month}/${year}` : "Sem data";
 }

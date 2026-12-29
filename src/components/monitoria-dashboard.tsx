@@ -1,12 +1,12 @@
-import { useEffect, useState, type ReactNode } from "react";
-import { getRouteApi } from "@tanstack/react-router";
+import { useEffect, useRef, useState, type ChangeEvent, type ReactNode } from "react";
+import { Link, getRouteApi } from "@tanstack/react-router";
 import {
-  ArrowRight,
   BarChart3,
   CalendarDays,
   CheckCircle2,
   ClipboardCheck,
-  FileText,
+  FileSpreadsheet,
+  LoaderCircle,
   Lightbulb,
   LogOut,
   MessageSquareText,
@@ -15,7 +15,7 @@ import {
   Target,
   TrendingUp,
   Trophy,
-  UserRound,
+  Upload,
   UsersRound,
   type LucideIcon,
 } from "lucide-react";
@@ -31,10 +31,9 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { clearDemoSession, loadDemoSession } from "@/lib/demo-session";
+import { parseExcelFile } from "@/lib/excel-import";
 import {
-  ATTENDANTS,
   CRITERIA,
-  MONTHS,
   MONITORING_RECORDS,
   QUALITY_GOAL,
   calculateSummary,
@@ -43,7 +42,9 @@ import {
   getAiScore,
   getAttendantById,
   getAttendantSummaries,
+  getAttendantsFromRecords,
   getMonthLabel,
+  getMonthOptions,
   getMonthlyTrend,
   getRecentObservations,
   getThemeSummaries,
@@ -289,13 +290,13 @@ function TeamTable({ records }: { records: MonitoringRecord[] }) {
   );
 }
 
-function Observations({ records }: { records: MonitoringRecord[] }) {
+function Observations({ records, allRecords }: { records: MonitoringRecord[]; allRecords: MonitoringRecord[] }) {
   const observations = getRecentObservations(records, 6);
 
   return (
     <SectionCard
       title="Observações recentes"
-      description="Comentários fictícios registrados nas monitorias."
+      description="Comentários registrados nas monitorias do recorte."
       action={<MessageSquareText className="size-5 text-muted-foreground" />}
       className="h-full"
     >
@@ -304,7 +305,7 @@ function Observations({ records }: { records: MonitoringRecord[] }) {
       ) : (
         <div className="space-y-3">
           {observations.map((record) => {
-            const attendant = getAttendantById(record.attendantId);
+            const attendant = getAttendantById(record.attendantId, allRecords);
             return (
               <article key={record.id} className="rounded-2xl border-l-4 border-l-accent bg-muted/45 p-4">
                 <div className="mb-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
@@ -412,18 +413,18 @@ export function MonitoriaDashboard() {
   const navigate = panelRoute.useNavigate();
   const [session, setSession] = useState<DemoSession | null>(null);
   const [ready, setReady] = useState(false);
+  const [allRecords, setAllRecords] = useState<MonitoringRecord[]>(MONITORING_RECORDS);
+  const [importing, setImporting] = useState(false);
+  const [importMessage, setImportMessage] = useState("");
+  const [importError, setImportError] = useState("");
+  const fileInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
-    const stored = loadDemoSession();
-    if (!stored) {
-      void navigate({ to: "/" });
-      return;
-    }
-    setSession(stored);
+    setSession(loadDemoSession());
     setReady(true);
-  }, [navigate]);
+  }, []);
 
-  if (!ready || !session) {
+  if (!ready) {
     return (
       <main className="flex min-h-screen items-center justify-center bg-background">
         <div className="flex flex-col items-center gap-5">
@@ -434,16 +435,36 @@ export function MonitoriaDashboard() {
     );
   }
 
-  const requestedMonth = search.mes ?? "2026-12";
+  if (!session) {
+    return (
+      <main className="flex min-h-screen items-center justify-center bg-background px-5">
+        <div className="max-w-md rounded-3xl border bg-card p-8 text-center shadow-xs">
+          <SunneLogo />
+          <h1 className="mt-6 font-display text-2xl font-extrabold">Escolha um perfil para continuar</h1>
+          <p className="mt-3 text-sm leading-6 text-muted-foreground">
+            Esta demonstração precisa de uma visão selecionada na tela inicial.
+          </p>
+          <Button asChild className="mt-6">
+            <Link to="/">Voltar ao acesso</Link>
+          </Button>
+        </div>
+      </main>
+    );
+  }
+
+  const availableMonths = getMonthOptions(allRecords);
+  const availableAttendants = getAttendantsFromRecords(allRecords);
+  const defaultMonth = availableMonths.at(-1)?.key ?? "2026-12";
+  const requestedMonth = search.mes ?? defaultMonth;
   const month =
-    requestedMonth === "todos" || MONTHS.some((item) => item.key === requestedMonth)
+    requestedMonth === "todos" || availableMonths.some((item) => item.key === requestedMonth)
       ? requestedMonth
-      : "2026-12";
+      : defaultMonth;
   const requestedAttendant = search.atendente ?? "todos";
   const selectedAttendant =
     session.role === "atendente"
       ? session.attendantId
-      : getAttendantById(requestedAttendant)
+      : availableAttendants.some((attendant) => attendant.id === requestedAttendant)
         ? requestedAttendant
         : "todos";
   const activeTab = search.aba === "insights" ? "insights" : "visao";
@@ -451,19 +472,19 @@ export function MonitoriaDashboard() {
   const isAdmin = session.role === "administrador";
   const currentAttendant =
     session.role === "atendente"
-      ? getAttendantById(session.attendantId)
+      ? availableAttendants.find((attendant) => attendant.id === session.attendantId)
       : selectedAttendant !== "todos"
-        ? getAttendantById(selectedAttendant)
+        ? availableAttendants.find((attendant) => attendant.id === selectedAttendant)
         : undefined;
 
-  const recordsForRole = filterRecordsForSession(MONITORING_RECORDS, session);
+  const recordsForRole = filterRecordsForSession(allRecords, session);
   const monthRecords = recordsForRole.filter((record) => month === "todos" || record.month === month);
   const filteredRecords = monthRecords.filter(
     (record) => selectedAttendant === "todos" || record.attendantId === selectedAttendant,
   );
   const summary = calculateSummary(filteredRecords);
-  const currentMonthIndex = MONTHS.findIndex((item) => item.key === month);
-  const previousMonth = currentMonthIndex > 0 ? MONTHS[currentMonthIndex - 1] : undefined;
+  const currentMonthIndex = availableMonths.findIndex((item) => item.key === month);
+  const previousMonth = currentMonthIndex > 0 ? availableMonths[currentMonthIndex - 1] : undefined;
   const previousRecords = previousMonth
     ? recordsForRole.filter(
         (record) =>
@@ -512,6 +533,29 @@ export function MonitoriaDashboard() {
     void navigate({ to: "/" });
   }
 
+  async function importExcel(event: ChangeEvent<HTMLInputElement>) {
+    const input = event.currentTarget;
+    const file = input.files?.[0];
+    if (!file) return;
+
+    setImporting(true);
+    setImportMessage("");
+    setImportError("");
+    try {
+      const imported = await parseExcelFile(file);
+      setAllRecords(imported);
+      setImportMessage(
+        `${file.name}: ${imported.length} monitorias carregadas. A base ficará disponível até a página ser recarregada.`,
+      );
+      void navigate({ to: ".", search: { aba: "visao" } });
+    } catch (error) {
+      setImportError(error instanceof Error ? error.message : "Não foi possível ler o arquivo Excel.");
+    } finally {
+      setImporting(false);
+      input.value = "";
+    }
+  }
+
   return (
     <div className="min-h-screen bg-background">
       <header className="sticky top-0 z-40 border-b border-border/70 bg-card/95 backdrop-blur">
@@ -522,6 +566,30 @@ export function MonitoriaDashboard() {
             <span className="hidden text-sm font-bold text-muted-foreground sm:block">Monitoria de Qualidade</span>
           </div>
           <div className="flex items-center gap-3">
+            {isAdmin && (
+              <>
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept=".xlsx,.xls"
+                  className="hidden"
+                  onChange={importExcel}
+                  aria-label="Selecionar arquivo Excel"
+                />
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => fileInputRef.current?.click()}
+                  disabled={importing}
+                  aria-label={importing ? "Lendo arquivo Excel" : "Importar arquivo Excel"}
+                  className="bg-card"
+                >
+                  {importing ? <LoaderCircle className="size-4 animate-spin" /> : <Upload className="size-4" />}
+                  <span className="hidden lg:inline">{importing ? "Lendo Excel" : "Importar Excel"}</span>
+                </Button>
+              </>
+            )}
             <div className="hidden text-right md:block">
               <p className="text-sm font-bold text-foreground">{currentAttendant?.name ?? ROLE_LABELS[session.role]}</p>
               <p className="text-xs text-muted-foreground">{ROLE_LABELS[session.role]}</p>
@@ -546,7 +614,7 @@ export function MonitoriaDashboard() {
                 {ROLE_LABELS[session.role]}
               </span>
               <span className="rounded-full bg-accent/15 px-3 py-1 text-xs font-bold text-primary">
-                Dados de demonstração
+                {importMessage ? "Base importada nesta sessão" : "Dados de demonstração"}
               </span>
             </div>
             <h1 className="font-display text-3xl font-extrabold tracking-[-0.04em] text-foreground sm:text-4xl">
@@ -567,7 +635,7 @@ export function MonitoriaDashboard() {
                 </SelectTrigger>
                 <SelectContent>
                   <SelectItem value="todos">Todos os meses</SelectItem>
-                  {MONTHS.map((item) => (
+                  {availableMonths.map((item) => (
                     <SelectItem key={item.key} value={item.key}>{item.label}</SelectItem>
                   ))}
                 </SelectContent>
@@ -582,7 +650,7 @@ export function MonitoriaDashboard() {
                   </SelectTrigger>
                   <SelectContent>
                     <SelectItem value="todos">Todos os atendentes</SelectItem>
-                    {ATTENDANTS.map((item) => (
+                    {availableAttendants.map((item) => (
                       <SelectItem key={item.id} value={item.id}>{item.name}</SelectItem>
                     ))}
                   </SelectContent>
@@ -591,6 +659,22 @@ export function MonitoriaDashboard() {
             )}
           </div>
         </section>
+
+        {isAdmin && (
+          <section className="mb-6 rounded-2xl border border-border/80 bg-card p-4 shadow-xs">
+            <div className="flex items-start gap-3">
+              <FileSpreadsheet className="mt-0.5 size-5 shrink-0 text-primary" />
+              <div>
+                <p className="text-sm font-bold text-foreground">Atualização da base por Excel</p>
+                <p className="mt-1 text-xs leading-5 text-muted-foreground">
+                  Use a aba Monitoria Analistas. A importação é temporária e ainda não salva o arquivo.
+                </p>
+                {importMessage && <p role="status" className="mt-2 text-xs font-bold text-primary">{importMessage}</p>}
+                {importError && <p role="alert" className="mt-2 text-xs font-bold text-destructive">{importError}</p>}
+              </div>
+            </div>
+          </section>
+        )}
 
         <nav aria-label="Navegação do painel" className="mb-7 inline-flex rounded-2xl border bg-card p-1.5 shadow-xs">
           <button
@@ -699,7 +783,7 @@ export function MonitoriaDashboard() {
                   >
                     <TrendChart data={trend} />
                   </SectionCard>
-                  <Observations records={filteredRecords} />
+                  <Observations records={filteredRecords} allRecords={allRecords} />
                 </div>
 
                 {!isAttendant && <TeamTable records={monthRecords.filter((record) => selectedAttendant === "todos" || record.attendantId === selectedAttendant)} />}
